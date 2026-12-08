@@ -171,4 +171,8 @@ Monitoring
 ----------
 To keep track of the health of your application and the state of your circuit breakers, every circuit breaker registers itself at the ``CircuitBreakerMonitor``. You can receive all registered circuit breakers via ``CircuitBreakerMonitor.get_circuits()``.
 
+To retrieve a single circuit breaker, use ``CircuitBreakerMonitor.get(name)``. If several circuit breakers share a name, e.g. functions with the same name in different modules, ``get(name)`` returns the one registered last. You can retrieve each of them by its name prefixed with the module, e.g. ``CircuitBreakerMonitor.get('example_a.func')``. ``get_circuits()``, ``get_open()`` and ``get_closed()`` always include all of them.
+
+To remove all registered circuit breakers, e.g. between tests, call ``CircuitBreakerMonitor.clear()``.
+
 To get an aggregated health status, you can ask the Monitor via ``CircuitBreakerMonitor.all_closed()``. Or you can retrieve the currently open circuits via ``CircuitBreakerMonitor.get_open()`` and the closed circuits via ``CircuitBreakerMonitor.get_closed()``.
