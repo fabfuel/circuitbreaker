@@ -16,7 +16,7 @@ class FunctionType(str, Enum):
 
 @pytest.fixture(autouse=True)
 def clean_circuit_breaker_monitor():
-    CircuitBreakerMonitor.circuit_breakers = {}
+    CircuitBreakerMonitor.clear()
 
 
 @pytest.fixture(params=FunctionType, ids=[e.value for e in FunctionType])

@@ -3,7 +3,7 @@ from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction
 
 import pytest
 
-from circuitbreaker import CircuitBreaker, CircuitBreakerError, circuit
+from circuitbreaker import CircuitBreaker, CircuitBreakerError, CircuitBreakerMonitor, circuit
 
 
 @pytest.fixture
@@ -107,9 +107,9 @@ async def test_circuitbreaker_should_clear_last_exception_on_success_call(
 
 
 async def test_circuitbreaker_should_call_fallback_function_if_open(
-    resolve_call, function, fallback_function, mock_fallback_call, fallback_call_return_value
+    resolve_call, function, fallback_function, mock_fallback_call, fallback_call_return_value, monkeypatch
 ):
-    CircuitBreaker.opened = lambda self: True
+    monkeypatch.setattr(CircuitBreaker, 'opened', property(lambda self: True))
 
     cb = CircuitBreaker(name='WithFallback', fallback_function=fallback_function)
     decorated_func = cb.decorate(function)
@@ -119,9 +119,9 @@ async def test_circuitbreaker_should_call_fallback_function_if_open(
 
 
 async def test_circuitbreaker_should_not_call_function_if_open(
-    resolve_call, function, mock_function_call, fallback_function, fallback_call_return_value
+    resolve_call, function, mock_function_call, fallback_function, fallback_call_return_value, monkeypatch
 ):
-    CircuitBreaker.opened = lambda self: True
+    monkeypatch.setattr(CircuitBreaker, 'opened', property(lambda self: True))
 
     cb = CircuitBreaker(name='WithFallback', fallback_function=fallback_function)
     decorated_func = cb.decorate(function)
@@ -131,10 +131,10 @@ async def test_circuitbreaker_should_not_call_function_if_open(
 
 
 async def test_circuitbreaker_call_fallback_function_with_parameters(
-    resolve_call, function, fallback_function, mock_fallback_call, fallback_call_return_value
+    resolve_call, function, fallback_function, mock_fallback_call, fallback_call_return_value, monkeypatch
 ):
     # mock opened prop to see if fallback is called with correct parameters.
-    CircuitBreaker.opened = lambda self: True
+    monkeypatch.setattr(CircuitBreaker, 'opened', property(lambda self: True))
 
     cb = CircuitBreaker(name='WithFallback', fallback_function=fallback_function)
     decorated_func = cb.decorate(function)
@@ -252,3 +252,64 @@ def test_advanced_usage_circuitbreaker_default_expected_exception():
     breaker = circuit(cls=NervousBreaker)
     assert breaker._failure_threshold == 1
     assert breaker.is_failure(Exception, Exception())
+
+
+def function_in_module(module):
+    def func():
+        pass
+
+    func.__module__ = module
+    return func
+
+
+def test_monitor_keeps_circuits_with_same_name_from_different_modules():
+    breaker_a = CircuitBreaker()
+    breaker_a(function_in_module('example_a'))
+    breaker_b = CircuitBreaker()
+    breaker_b(function_in_module('example_b'))
+
+    assert breaker_a.name == breaker_b.name
+    assert CircuitBreakerMonitor.get(breaker_a.name) is breaker_b
+    assert CircuitBreakerMonitor.get('example_a.' + breaker_a.name) is breaker_a
+    assert CircuitBreakerMonitor.get('example_b.' + breaker_b.name) is breaker_b
+    assert CircuitBreakerMonitor.get_circuits() == [breaker_a, breaker_b]
+
+
+def test_monitor_includes_shadowed_circuit_in_open_circuits():
+    breaker_a = CircuitBreaker(failure_threshold=1)
+    breaker_a(function_in_module('example_a'))
+    CircuitBreaker()(function_in_module('example_b'))
+
+    breaker_a._CircuitBreaker__call_failed()
+
+    assert list(CircuitBreakerMonitor.get_open()) == [breaker_a]
+    assert CircuitBreakerMonitor.all_closed() is False
+
+
+def test_monitor_lists_circuit_decorating_several_modules_once():
+    breaker = CircuitBreaker(name='shared')
+    breaker(function_in_module('example_a'))
+    breaker(function_in_module('example_b'))
+
+    assert CircuitBreakerMonitor.get('shared') is breaker
+    assert CircuitBreakerMonitor.get('example_a.shared') is breaker
+    assert CircuitBreakerMonitor.get('example_b.shared') is breaker
+    assert CircuitBreakerMonitor.get_circuits() == [breaker]
+
+
+def test_monitor_register_without_module():
+    breaker = CircuitBreaker(name='manual')
+    CircuitBreakerMonitor.register(breaker)
+
+    assert CircuitBreakerMonitor.get('manual') is breaker
+    assert CircuitBreakerMonitor.get_circuits() == [breaker]
+
+
+def test_monitor_clear():
+    circuit(function_in_module('example_a'))
+
+    CircuitBreakerMonitor.clear()
+
+    assert CircuitBreakerMonitor.get_circuits() == []
+    assert CircuitBreakerMonitor.circuit_breakers == {}
+    assert CircuitBreakerMonitor.qualified_circuit_breakers == {}
