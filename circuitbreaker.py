@@ -128,7 +128,7 @@ class CircuitBreaker(object):
             except AttributeError:
                 self._name = function.__name__
 
-        CircuitBreakerMonitor.register(self)
+        CircuitBreakerMonitor.register(self, getattr(function, '__module__', None))
 
         if iscoroutinefunction(function) or isasyncgenfunction(function):
             return self._decorate_async(function)
@@ -305,11 +305,22 @@ class CircuitBreakerError(Exception):
 
 
 class CircuitBreakerMonitor(object):
+    # circuit breakers by name, the last registered one wins
     circuit_breakers = {}
+    # circuit breakers by name prefixed with the decorated function's module
+    qualified_circuit_breakers = {}
 
     @classmethod
-    def register(cls, circuit_breaker):
-        cls.circuit_breakers[circuit_breaker.name] = circuit_breaker
+    def register(cls, circuit_breaker, module=None):
+        name = circuit_breaker.name
+        cls.circuit_breakers[name] = circuit_breaker
+        qualified_name = '%s.%s' % (module, name) if module else name
+        cls.qualified_circuit_breakers[qualified_name] = circuit_breaker
+
+    @classmethod
+    def clear(cls):
+        cls.circuit_breakers = {}
+        cls.qualified_circuit_breakers = {}
 
     @classmethod
     def all_closed(cls) -> bool:
@@ -317,11 +328,15 @@ class CircuitBreakerMonitor(object):
 
     @classmethod
     def get_circuits(cls) -> Iterable[CircuitBreaker]:
-        return cls.circuit_breakers.values()
+        # a circuit breaker decorating functions in several modules is
+        # registered under several qualified names, but listed only once
+        return list(dict.fromkeys(cls.qualified_circuit_breakers.values()))
 
     @classmethod
     def get(cls, name: AnyStr) -> CircuitBreaker:
-        return cls.circuit_breakers.get(name)
+        if name in cls.circuit_breakers:
+            return cls.circuit_breakers[name]
+        return cls.qualified_circuit_breakers.get(name)
 
     @classmethod
     def get_open(cls) -> Iterable[CircuitBreaker]:
