@@ -293,6 +293,18 @@ class CircuitBreakerError(Exception):
         """
         super(CircuitBreakerError, self).__init__(*args, **kwargs)
         self._circuit_breaker = circuit_breaker
+        self._last_failure = circuit_breaker.last_failure
+
+    @property
+    def circuit_breaker(self):
+        """The circuit breaker that raised this error."""
+        return self._circuit_breaker
+
+    @property
+    def last_failure(self):
+        """The exception that last caused the circuit breaker to fail,
+        as recorded when this error was created."""
+        return self._last_failure
 
     def __str__(self, *args, **kwargs):
         return 'Circuit "%s" OPEN until %s (%d failures, %d sec remaining) (last_failure: %r)' % (
