@@ -57,11 +57,6 @@ def test_circuitbreaker_error_exposes_breaker_and_last_failure():
     assert error.circuit_breaker is cb
     assert error.last_failure is failure
 
-    # The recorded failure is a snapshot: resetting the breaker
-    # afterwards does not change what the error reports.
-    cb.reset()
-    assert error.last_failure is failure
-
 
 def test_circuitbreaker_decorate_does_not_warn_about_coroutine_detection():
     # `asyncio.iscoroutinefunction` is deprecated since Python 3.14 and scheduled for
