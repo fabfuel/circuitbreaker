@@ -8,7 +8,7 @@ def readme():
     with open('README.rst') as f:
         return f.read()
 
-VERSION = '2.2.0'
+VERSION = '2.3.0'
 
 setup(
     name='circuitbreaker',

@@ -48,6 +48,16 @@ def test_circuitbreaker_error__str__():
     assert str(error).endswith('(0 failures, 30 sec remaining) (last_failure: Exception())')
 
 
+def test_circuitbreaker_error_exposes_breaker_and_last_failure():
+    cb = CircuitBreaker(name='Foobar')
+    failure = ValueError('boom')
+    cb._last_failure = failure
+    error = CircuitBreakerError(cb)
+
+    assert error.circuit_breaker is cb
+    assert error.last_failure is failure
+
+
 def test_circuitbreaker_decorate_does_not_warn_about_coroutine_detection():
     # `asyncio.iscoroutinefunction` is deprecated since Python 3.14 and scheduled for
     # removal in 3.16, where importing it fails outright. Decorating must not use it.
