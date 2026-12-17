@@ -242,3 +242,42 @@ async def test_circuitbreaker_reopens_after_successful_calls(
     assert await resolve_call(circuit_threshold_2_timeout_1())
     assert await resolve_call(circuit_threshold_2_timeout_1())
     assert await resolve_call(circuit_threshold_2_timeout_1())
+
+
+def test_a_call_in_flight_when_the_circuit_opens_does_not_close_it():
+    """A success from a call admitted before the circuit opened is not a recovery.
+
+    A generator keeps its call open across yields, so the interleaving is exact: the
+    circuit opens while the generator is suspended, and finishing afterwards must not
+    close it. Only a call admitted in the half-open window recovers the circuit.
+    """
+    circuit_breaker = CircuitBreaker(failure_threshold=1, expected_exception=IOError)
+
+    @circuit_breaker
+    def stream():
+        yield 'first'
+        yield 'second'
+
+    def fail():
+        raise IOError('Connection refused')
+
+    in_flight = stream()
+    assert next(in_flight) == 'first'
+
+    # While that call is suspended, one failure reaches the threshold and opens the circuit.
+    with pytest.raises(IOError):
+        circuit_breaker.call(fail)
+    assert circuit_breaker.opened
+    assert circuit_breaker.failure_count == 1
+
+    # The call admitted before the circuit opened now finishes successfully.
+    assert next(in_flight) == 'second'
+    with pytest.raises(StopIteration):
+        next(in_flight)
+
+    assert circuit_breaker.opened
+    assert circuit_breaker.failure_count == 1
+
+    # The circuit still refuses calls, as it did before the stale success arrived.
+    with pytest.raises(CircuitBreakerError):
+        next(stream())

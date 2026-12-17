@@ -114,7 +114,10 @@ class CircuitBreaker(object):
             # exception was raised and is our concern
             self._last_failure = exc_value
             self.__call_failed()
-        else:
+        elif not self.opened:
+            # A call admitted while the circuit was closed can finish after it opened.
+            # Its success says nothing about the failures that opened the circuit, so it
+            # must not close it; only a call admitted in the half-open window recovers it.
             self.reset()
         return False  # return False to raise exception if any
 
