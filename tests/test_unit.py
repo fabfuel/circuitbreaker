@@ -3,7 +3,13 @@ from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction
 
 import pytest
 
-from circuitbreaker import CircuitBreaker, CircuitBreakerError, CircuitBreakerMonitor, circuit
+from circuitbreaker import (
+    CircuitBreaker,
+    CircuitBreakerError,
+    CircuitBreakerMonitor,
+    STATE_HALF_OPEN,
+    circuit,
+)
 
 
 @pytest.fixture
@@ -323,3 +329,28 @@ def test_monitor_clear():
     assert CircuitBreakerMonitor.get_circuits() == []
     assert CircuitBreakerMonitor.circuit_breakers == {}
     assert CircuitBreakerMonitor.qualified_circuit_breakers == {}
+
+
+def test_circuitbreaker_recovery_timeout_zero_recovers_immediately():
+    cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0)
+
+    def fails():
+        raise FooError('boom')
+
+    with pytest.raises(FooError):
+        cb.call(fails)
+
+    assert cb.state == STATE_HALF_OPEN
+    assert cb.open_remaining <= 0
+
+
+def test_circuitbreaker_failure_threshold_zero_opens_on_the_first_failure():
+    cb = CircuitBreaker(failure_threshold=0, recovery_timeout=30)
+
+    def fails():
+        raise FooError('boom')
+
+    with pytest.raises(FooError):
+        cb.call(fails)
+
+    assert cb.opened is True
