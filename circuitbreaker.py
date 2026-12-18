@@ -81,8 +81,12 @@ class CircuitBreaker(object):
         """
         self._last_failure = None
         self._failure_count = 0
-        self._failure_threshold = failure_threshold or self.FAILURE_THRESHOLD
-        self._recovery_timeout = recovery_timeout or self.RECOVERY_TIMEOUT
+        self._failure_threshold = (
+            self.FAILURE_THRESHOLD if failure_threshold is None else failure_threshold
+        )
+        self._recovery_timeout = (
+            self.RECOVERY_TIMEOUT if recovery_timeout is None else recovery_timeout
+        )
 
         # Build the failure predicate. In order of precedence, prefer the
         # * the constructor argument
