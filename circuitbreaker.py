@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction, isclass
+from inspect import getattr_static, iscoroutinefunction, isgeneratorfunction, isasyncgenfunction, isclass
 from math import ceil, floor
 from time import monotonic
 from typing import AnyStr, Iterable
@@ -84,17 +84,14 @@ class CircuitBreaker(object):
         self._failure_threshold = failure_threshold or self.FAILURE_THRESHOLD
         self._recovery_timeout = recovery_timeout or self.RECOVERY_TIMEOUT
 
-        # Build the failure predicate. In order of precedence, prefer the
+        # Build the failure predicate. In order of precedence, prefer
         # * the constructor argument
-        # * the subclass attribute EXPECTED_EXCEPTION
+        # * the subclass or inherited attribute EXPECTED_EXCEPTION
         # * the CircuitBreaker attribute EXPECTED_EXCEPTION
         if not expected_exception:
-            try:
-                # Introspect our final type, then grab the  value via __dict__ to avoid python Descriptor magic
-                #  in the case where it's a callable function.
-                expected_exception = type(self).__dict__["EXPECTED_EXCEPTION"]
-            except KeyError:
-                expected_exception = CircuitBreaker.EXPECTED_EXCEPTION
+            # Resolve via getattr_static to walk the MRO without triggering
+            # descriptor binding when EXPECTED_EXCEPTION is a callable function.
+            expected_exception = getattr_static(type(self), "EXPECTED_EXCEPTION")
 
         self.is_failure = build_failure_predicate(expected_exception)
 
