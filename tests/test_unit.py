@@ -264,6 +264,71 @@ def test_advanced_usage_circuitbreaker_default_expected_exception():
     assert breaker.is_failure(Exception, Exception())
 
 
+def test_advanced_usage_circuitbreaker_inherited_expected_exception():
+    class BaseBreaker(CircuitBreaker):
+        EXPECTED_EXCEPTION = FooError
+
+    class ChildBreaker(BaseBreaker):
+        FAILURE_THRESHOLD = 1
+
+    breaker = circuit(cls=ChildBreaker)
+    assert breaker._failure_threshold == 1
+    assert breaker.is_failure(FooError, FooError())
+    assert not breaker.is_failure(BarError, BarError())
+    assert not breaker.is_failure(Exception, Exception())
+
+    # End-to-end: unexpected exception must not trip the inherited breaker
+    with pytest.raises(BarError):
+        breaker.call(lambda: (_ for _ in ()).throw(BarError()))
+    assert breaker.closed
+    assert breaker.failure_count == 0
+
+    with pytest.raises(FooError):
+        breaker.call(lambda: (_ for _ in ()).throw(FooError()))
+    assert breaker.opened
+    assert breaker.failure_count == 1
+
+
+def test_advanced_usage_circuitbreaker_inherited_expected_exception_predicate():
+    def is_foo_4(thrown_type, thrown_value):
+        return issubclass(thrown_type, FooError) and thrown_value.val == 4
+
+    class BasePredicateBreaker(CircuitBreaker):
+        EXPECTED_EXCEPTION = is_foo_4
+
+    class ChildPredicateBreaker(BasePredicateBreaker):
+        FAILURE_THRESHOLD = 2
+
+    breaker = circuit(cls=ChildPredicateBreaker)
+    assert not breaker.is_failure(Exception, Exception())
+    assert not breaker.is_failure(FooError, FooError(2))
+    assert breaker.is_failure(FooError, FooError(4))
+
+
+def test_advanced_usage_circuitbreaker_inherited_expected_exception_precedence():
+    class ExceptionMixin:
+        EXPECTED_EXCEPTION = (FooError, BarError)
+
+    class MixedBreaker(ExceptionMixin, CircuitBreaker):
+        pass
+
+    class OverrideBreaker(MixedBreaker):
+        EXPECTED_EXCEPTION = FooError
+
+    mixed = MixedBreaker()
+    assert mixed.is_failure(FooError, FooError())
+    assert mixed.is_failure(BarError, BarError())
+    assert not mixed.is_failure(Exception, Exception())
+
+    overridden = OverrideBreaker()
+    assert overridden.is_failure(FooError, FooError())
+    assert not overridden.is_failure(BarError, BarError())
+
+    explicit = MixedBreaker(expected_exception=BarError)
+    assert not explicit.is_failure(FooError, FooError())
+    assert explicit.is_failure(BarError, BarError())
+
+
 def function_in_module(module):
     def func():
         pass
