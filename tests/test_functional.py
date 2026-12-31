@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from circuitbreaker import (
@@ -8,6 +10,47 @@ from circuitbreaker import (
     STATE_HALF_OPEN,
     STATE_OPEN,
 )
+
+
+@pytest.mark.parametrize("path", ["direct", "decorated", "fallback"])
+async def test_close_partial_async_generator(path):
+    closed = []
+
+    async def stream():
+        try:
+            yield "first"
+            yield "last"
+        finally:
+            closed.append(asyncio.current_task())
+
+    async def unavailable():
+        raise OSError
+        yield
+
+    breaker = CircuitBreaker(failure_threshold=1, fallback_function=stream)
+    if path == "direct":
+        result = breaker.call_async_generator(stream)
+    elif path == "decorated":
+        result = breaker(stream)()
+    else:
+        guarded = breaker(unavailable)
+        with pytest.raises(OSError):
+            await anext(guarded())
+        result = guarded()
+
+    assert await anext(result) == "first"
+    await result.aclose()
+    assert closed == [asyncio.current_task()]
+    assert breaker.opened == (path == "fallback")
+
+
+async def test_call_async_generator_with_plain_async_iterable():
+    class Stream:
+        async def __aiter__(self):
+            yield "message"
+
+    stream = CircuitBreaker().call_async_generator(Stream)
+    assert [item async for item in stream] == ["message"]
 
 
 @pytest.fixture
