@@ -148,10 +148,9 @@ class CircuitBreaker(object):
         def gen_wrapper(*args, **kwargs):
             if self.opened:
                 if self.fallback_function:
-                    yield from self.fallback_function(*args, **kwargs)
-                    return
+                    return (yield from self.fallback_function(*args, **kwargs))
                 raise CircuitBreakerError(self)
-            yield from self.call_generator(function, *args, **kwargs)
+            return (yield from self.call_generator(function, *args, **kwargs))
 
         return gen_wrapper if isgeneratorfunction(function) else wrapper
 
@@ -193,8 +192,7 @@ class CircuitBreaker(object):
         :param func: Decorated generator function
         """
         with self:
-            for el in func(*args, **kwargs):
-                yield el
+            return (yield from func(*args, **kwargs))
 
     async def call_async(self, func, *args, **kwargs):
         """
