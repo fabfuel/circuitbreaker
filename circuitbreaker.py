@@ -1,3 +1,4 @@
+from contextlib import aclosing, nullcontext
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction, isclass
@@ -52,6 +53,12 @@ def build_failure_predicate(expected_exception):
                 raise ValueError("expected_exception does not look like a predicate")
             failure_predicate = expected_exception
     return failure_predicate
+
+
+def _closing_async_generator(stream):
+    # async for does not close the delegate on early exit. Keep supporting
+    # custom async iterables without an aclose method.
+    return aclosing(stream) if hasattr(stream, 'aclose') else nullcontext(stream)
 
 
 class CircuitBreaker(object):
@@ -167,13 +174,14 @@ class CircuitBreaker(object):
         @wraps(function)
         async def gen_awrapper(*args, **kwargs):
             if self.opened:
-                if self.fallback_function:
-                    async for el in self.fallback_function(*args, **kwargs):
-                        yield el
-                    return
-                raise CircuitBreakerError(self)
-            async for el in self.call_async_generator(function, *args, **kwargs):
-                yield el
+                if not self.fallback_function:
+                    raise CircuitBreakerError(self)
+                stream = self.fallback_function(*args, **kwargs)
+            else:
+                stream = self.call_async_generator(function, *args, **kwargs)
+            async with _closing_async_generator(stream):
+                async for el in stream:
+                    yield el
 
         return gen_awrapper if isasyncgenfunction(function) else awrapper
 
@@ -212,8 +220,9 @@ class CircuitBreaker(object):
         :param func: Decorated async generator function
         """
         with self:
-            async for el in func(*args, **kwargs):
-                yield el
+            async with _closing_async_generator(func(*args, **kwargs)) as stream:
+                async for el in stream:
+                    yield el
 
     def reset(self):
         """
